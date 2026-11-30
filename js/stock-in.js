@@ -1013,12 +1013,8 @@ async function markPurchaseItemSkipped(itemIndex, skipped) {
     return;
   }
 
-  // 权限校验：仓库管理员 + 采购员可以标记（领用场景类似）
-  var canSkip = (typeof hasPermission === 'function') && (
-    hasPermission('stockin.confirm') ||
-    hasPermission('all') ||
-    (typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'admin')
-  );
+  // v6.17：权限校验统一用标准权限名 confirm_stockin（原 stockin.confirm 别名不在授权清单内，勾了也用不了）
+  var canSkip = (typeof hasPermission === 'function') && hasPermission('confirm_stockin');
   if (!canSkip) {
     if (typeof showToast === 'function') showToast('您没有标记不入库的权限', 'warning');
     return;
