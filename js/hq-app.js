@@ -118,7 +118,8 @@
     purchase: ['view_dashboard','view_inventory','view_categories','view_purchase','view_reports','view_analytics','create_purchase','edit_purchase','delete_purchase','supplement_info','manage_categories','export_reports'],
     warehouse: ['view_dashboard','view_inventory','view_categories','view_stockin','view_stockout','view_reports','view_analytics','edit_inventory','manage_inventory','adjust_stock','confirm_stockin','confirm_stockout','approve_requisition','supplement_info','manage_categories','export_reports'],
     finance: ['view_dashboard','view_inventory','view_categories','view_purchase','view_stockin','view_requisition','view_stockout','view_reports','view_analytics','view_history','view_monthly','export_reports'],
-    staff: ['view_dashboard','view_inventory','view_requisition','view_stockout','create_requisition','edit_requisition','withdraw_requisition']
+    // v6.23：普通员工=最基础的查看权限，只给 4 个 view_*，不含任何创建/编辑/审核动作
+    staff: ['view_dashboard','view_inventory','view_requisition','view_stockout']
   };
   var MOD_PERM = {
     dashboard: 'view_dashboard', inventory: 'view_inventory', categories: 'view_categories',
@@ -147,7 +148,12 @@
     if (sb && myAccount.id != null) {
       try {
         var res = await sb.from('user_permissions').select('permission').eq('user_id', myAccount.id);
-        if (res && !res.error && res.data) perms = res.data.map(function (x) { return x.permission; });
+        if (res && !res.error && res.data) {
+          // v6.23：hq_role_* 是「授权身份」，由 loadMyRoles 单独读取；
+          // 这里只算模块权限，否则新注册账号仅有身份权限时会跳过角色兜底、菜单全空。
+          perms = res.data.map(function (x) { return x.permission; })
+            .filter(function (p) { return p && p.indexOf('hq_role_') !== 0; });
+        }
       } catch (e) {}
     }
     // 个人授权为空 → 角色兜底（新账号至少能看到该角色的基础模块）
