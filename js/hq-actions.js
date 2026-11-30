@@ -1546,7 +1546,13 @@
   // v6.16：勾选式授权弹窗。角色只作标签，授权身份 + 30 个模块权限点逐条勾选。
   function userPerm(username) {
     var u = (H.D.users || []).find(function (x) { return x.username === username; }); if (!u) return;
-    var roles = ['admin', 'warehouse', 'purchase', 'finance', 'staff'];
+    // v6.22：补入注册弹窗按 hq 主体提交的 4 个业务身份，避免管理员审核时角色下拉显示空白
+    var roles = [
+      { v: 'admin', t: '管理员' }, { v: 'warehouse', t: '仓库管理员' },
+      { v: 'purchase', t: '采购员' }, { v: 'finance', t: '财务' }, { v: 'staff', t: '员工' },
+      { v: 'anchor', t: '主播' }, { v: 'sales', t: '销售' },
+      { v: 'planner', t: '计调' }, { v: 'wh', t: '仓库' }
+    ];
     var ANCHOR = [
       { p: 'hq_role_anchor', n: '主播' }, { p: 'hq_role_sales', n: '销售' },
       { p: 'hq_role_planner', n: '计调' }, { p: 'hq_role_wh', n: '仓库' }
