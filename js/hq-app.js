@@ -1131,8 +1131,14 @@
     body.innerHTML = D.users.map(function (u) {
       var role = u.role || 'staff';
       var cls = role === 'admin' ? 'r' : role === 'warehouse' ? 'y' : 'b';
+      // v6.24：状态列原来写死「启用」，骗过管理员以为已审核。改为按真实 status 渲染，
+      // 与登录判定（auth-fix.js 读 status!=='active'）保持同一口径。
+      var isActive = (u.status === 'active');
+      var statusHtml = isActive
+        ? '<span class="tag g">启用</span>'
+        : '<span class="tag y">待审核</span>';
       return '<tr><td>' + esc(u.username) + '</td><td>' + esc(u.name || '—') + '</td><td><span class="tag ' + cls + '">' + esc(role) + '</span></td>' +
-        '<td>' + esc(u.subject || 'hq') + '</td><td><span class="tag g">启用</span></td>' +
+        '<td>' + esc(u.subject || 'hq') + '</td><td>' + statusHtml + '</td>' +
         '<td class="lnk"><button class="row-act" data-act="user-perm" data-id="' + esc(u.username) + '">权限</button></td></tr>';
     }).join('');
   }
