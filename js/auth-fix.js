@@ -218,7 +218,8 @@ var REG_SUBJECT_ROLES = {
     { value: 'anchor', label: '主播' },
     { value: 'sales', label: '销售' },
     { value: 'planner', label: '计调' },
-    { value: 'wh', label: '仓库' }
+    { value: 'wh', label: '仓库' },
+    { value: 'staff', label: '员工' }  // v6.23：普通查看角色，无业务动作权限
   ]
 };
 var regSelectedSubject = '';
@@ -346,8 +347,9 @@ async function submitRegistration() {
     if (typeof SupaDB !== 'undefined' && SupaDB.createUser) {
       savedUser = await SupaDB.createUser(newUser);
       console.log('[Auth] 用户注册已同步到 Supabase:', regSelectedSubject, phone);
-      // hq 身份写入 user_permissions（hq_role_xxx），管理员审核后直接生效
-      if (regSelectedSubject === 'hq' && savedUser && savedUser.id) {
+      // hq 身份写入 user_permissions（hq_role_xxx），管理员审核后直接生效。
+      // staff=普通员工不是业务身份，不写身份权限，以便走角色默认查看权限兜底。
+      if (regSelectedSubject === 'hq' && role !== 'staff' && savedUser && savedUser.id) {
         var sb = (typeof getSupabase === 'function') ? getSupabase() : null;
         if (sb) {
           var ir = await sb.from('user_permissions').insert({
