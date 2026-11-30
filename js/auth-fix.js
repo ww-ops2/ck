@@ -204,12 +204,62 @@ async function handleLogin(e) {
   showApp();
 }
 
+// ===== v6.22：注册弹窗主体按钮 + 角色随主体联动 =====
+// train=遇见美好列车（系统角色） / hq=遇见美好总部（业务身份，同时写 user_permissions.hq_role_*）
+var REG_SUBJECT_NAME = { train: '遇见美好列车', hq: '遇见美好总部' };
+var REG_SUBJECT_ROLES = {
+  train: [
+    { value: 'staff', label: '员工' },
+    { value: 'purchase', label: '采购员' },
+    { value: 'warehouse', label: '仓库管理员' },
+    { value: 'finance', label: '财务' }
+  ],
+  hq: [
+    { value: 'anchor', label: '主播' },
+    { value: 'sales', label: '销售' },
+    { value: 'planner', label: '计调' },
+    { value: 'wh', label: '仓库' }
+  ]
+};
+var regSelectedSubject = '';
+
+/** 按主体重建角色下拉（切换主体时先清空，防止跨主体残留值） */
+function renderRegRoles(subject) {
+  var sel = document.getElementById('reg-role');
+  if (!sel) return;
+  var list = REG_SUBJECT_ROLES[subject] || [];
+  var html = '<option value="">' + (subject ? '请选择角色' : '请先选择申请主体') + '</option>';
+  list.forEach(function (r) {
+    html += '<option value="' + r.value + '">' + r.label + '</option>';
+  });
+  sel.innerHTML = html;
+  sel.value = '';
+  var label = document.getElementById('reg-role-label');
+  if (label) {
+    label.innerHTML = '选择角色 * ' + (subject
+      ? '<span style="font-weight:400;color:var(--text-muted);font-size:12px;">（' + (REG_SUBJECT_NAME[subject] || '') + '）</span>'
+      : '');
+  }
+}
+
 /** 打开注册弹窗 */
 function openRegisterModal() {
   const modal = document.getElementById('modal-register');
   if (!modal) { showToast('注册功能暂不可用', 'error'); return; }
   const form = document.getElementById('register-form');
   if (form) form.reset();
+  // 主体按钮默认都不选中（必填项），角色下拉回到未选状态
+  regSelectedSubject = '';
+  var btns = document.querySelectorAll('#modal-register .reg-subject-btn');
+  btns.forEach(function (b) { b.classList.remove('btn-accent'); });
+  renderRegRoles('');
+  btns.forEach(function (btn) {
+    btn.onclick = function () {
+      regSelectedSubject = btn.getAttribute('data-subject');
+      btns.forEach(function (b) { b.classList.toggle('btn-accent', b === btn); });
+      renderRegRoles(regSelectedSubject);
+    };
+  });
   openModal('modal-register');
 
   // 绑定提交按钮（移除旧事件）
@@ -227,23 +277,52 @@ async function submitRegistration() {
   const role = document.getElementById('reg-role').value;
   let description = document.getElementById('reg-description').value.trim();
 
+  // v6.22：主体必选，角色必须属于所选主体（切换主体时下拉会重建，杜绝跨主体残留）
+  if (regSelectedSubject !== 'train' && regSelectedSubject !== 'hq') {
+    showToast('请选择申请主体', 'warning'); return;
+  }
+  const subjectName = REG_SUBJECT_NAME[regSelectedSubject];
   if (!phone) { showToast('请输入手机号码', 'warning'); return; }
   if (phone.length < 5) { showToast('请输入有效的手机号码', 'warning'); return; }
   if (!name) { showToast('请输入姓名', 'warning'); return; }
   if (!role) { showToast('请选择角色', 'warning'); return; }
-  if (!description) description = '';
-
-  // 检查重复（三源合并检查，包含 Supabase 防止跨设备重复注册）
-  var allUsers = (typeof mergeAllUserSources === 'function')
-    ? mergeAllUserSources()
-    : JSON.parse(localStorage.getItem('users') || '[]');
-  if (allUsers.find(u => u.username === phone)) {
-    showToast('该手机号已注册', 'warning');
+  var allowedRoles = (REG_SUBJECT_ROLES[regSelectedSubject] || []).map(function (r) { return r.value; });
+  if (allowedRoles.indexOf(role) < 0) {
+    showToast('角色与申请主体不匹配，请重新选择角色', 'warning');
+    renderRegRoles(regSelectedSubject);
     return;
   }
+  if (!description) description = '';
   if (phone === ADMIN_USERNAME) {
     showToast('该账号为系统保留账号', 'warning');
     return;
+  }
+
+  // v6.22：重复校验按主体独立 —— 云端权威查询 (subject, username)。
+  // 同一手机号可在 train / hq 各注册一次互不冲突；同一主体内重复才拒绝。
+  var dup = false;
+  try {
+    var rawSb = (typeof _rawSupabase === 'function') ? _rawSupabase() : null;
+    if (!rawSb) throw new Error('云端客户端未就绪');
+    var res = await rawSb.from('users').select('username')
+      .eq('username', phone).eq('subject', regSelectedSubject).limit(1);
+    if (res && res.error) throw new Error(res.error.message);
+    dup = !!(res && res.data && res.data.length);
+  } catch (e) {
+    console.warn('[Auth] 注册查重失败:', e && e.message);
+    showToast('无法连接服务器校验账号是否重复，请稍后重试', 'error');
+    return;
+  }
+  if (dup) {
+    showToast('该手机号已在' + subjectName + '注册', 'warning'); return;
+  }
+  // 本地缓存兜底（按主体过滤，避免跨主体同名误报）
+  var allUsers = (typeof mergeAllUserSources === 'function')
+    ? mergeAllUserSources()
+    : JSON.parse(localStorage.getItem('users') || '[]');
+  var sameKey = function (u) { return u.username === phone && (u.subject || 'train') === regSelectedSubject; };
+  if (allUsers.find(sameKey)) {
+    showToast('该手机号已在' + subjectName + '注册', 'warning'); return;
   }
 
   const newUser = {
@@ -253,34 +332,51 @@ async function submitRegistration() {
     role: role,
     description: description,
     status: 'pending',
+    subject: regSelectedSubject,
     created_at: new Date().toISOString()
   };
 
-  // 1. 云端优先：写入 Supabase 作为权威存储，确保多设备/多人可见
-  let cloudOk = false;
-  if (typeof SupaDB !== 'undefined' && SupaDB.createUser) {
-    try {
-      await SupaDB.createUser(newUser);
-      cloudOk = true;
-      console.log('[Auth] 用户注册已同步到 Supabase:', phone);
-    } catch (e) {
-      console.warn('[Auth] SupaDB.createUser() failed:', e.message);
+  // v6.22：getSupabase() 写入包装会强制把 subject 覆盖为「当前主体」，而注册发生在
+  // 登录前（当前主体默认为 train）。故临时切到所选主体写库，写完 finally 立即恢复，
+  // 不影响登录页的主体选择与后续登录流程。
+  var origSubject = (typeof getCurrentSubject === 'function') ? getCurrentSubject() : 'train';
+  var savedUser = null;
+  try {
+    if (typeof setCurrentSubject === 'function') setCurrentSubject(regSelectedSubject);
+    if (typeof SupaDB !== 'undefined' && SupaDB.createUser) {
+      savedUser = await SupaDB.createUser(newUser);
+      console.log('[Auth] 用户注册已同步到 Supabase:', regSelectedSubject, phone);
+      // hq 身份写入 user_permissions（hq_role_xxx），管理员审核后直接生效
+      if (regSelectedSubject === 'hq' && savedUser && savedUser.id) {
+        var sb = (typeof getSupabase === 'function') ? getSupabase() : null;
+        if (sb) {
+          var ir = await sb.from('user_permissions').insert({
+            user_id: savedUser.id, permission: 'hq_role_' + role
+          });
+          if (ir && ir.error) console.warn('[Auth] 写入 hq 身份失败:', ir.error.message);
+        }
+      }
     }
+  } catch (e) {
+    console.warn('[Auth] SupaDB.createUser() failed:', e.message);
+  } finally {
+    if (typeof setCurrentSubject === 'function') setCurrentSubject(origSubject);
   }
+  const cloudOk = !!savedUser;
 
-  // 2. 本地仅作会话级缓存，不作为数据来源
+  // 2. 本地仅作会话级缓存，不作为数据来源（按主体独立保留，跨主体同名不冲突）
   var lsUsers = JSON.parse(localStorage.getItem('users') || '[]');
-  if (!lsUsers.find(u => u.username === phone)) lsUsers.push(newUser);
+  if (!lsUsers.find(sameKey)) lsUsers.push(newUser);
   localStorage.setItem('users', JSON.stringify(lsUsers));
   if (typeof _appCache !== 'undefined') {
     if (!_appCache.users) _appCache.users = [];
-    if (!_appCache.users.find(u => u.username === phone)) _appCache.users.push(newUser);
+    if (!_appCache.users.find(sameKey)) _appCache.users.push(newUser);
   }
 
   closeModal();
   checkNotifications();
   if (cloudOk) {
-    showToast('注册成功！已保存至云端，请等待管理员审核授权', 'success');
+    showToast('注册成功！已提交至' + subjectName + '，请等待管理员审核授权', 'success');
   } else {
     showToast('注册信息已暂存本地，但未能写入云端（网络异常），其他设备暂不可见，请联网后重试。', 'warning', 5000);
   }
