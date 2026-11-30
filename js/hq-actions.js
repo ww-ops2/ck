@@ -1543,24 +1543,128 @@
         .catch(function (e) { busy(b, null, false); toast('创建失败：' + (e && e.message || e), 'err'); });
     };
   }
+  // v6.16：勾选式授权弹窗。角色只作标签，授权身份 + 30 个模块权限点逐条勾选。
   function userPerm(username) {
     var u = (H.D.users || []).find(function (x) { return x.username === username; }); if (!u) return;
     var roles = ['admin', 'warehouse', 'purchase', 'finance', 'staff'];
-    var m = openModal('账号权限 · ' + username,
+    var ANCHOR = [
+      { p: 'hq_role_anchor', n: '主播' }, { p: 'hq_role_sales', n: '销售' },
+      { p: 'hq_role_planner', n: '计调' }, { p: 'hq_role_wh', n: '仓库' }
+    ];
+    var groups = H.PERM_GROUPS || [];
+    var body =
       '<form id="hq-perm-form"><div class="hqf-grid">' +
-      field('登录账号', 'username', u.username, 'text', { attrs: 'readonly' }) +
-      field('姓名', 'name', u.name, 'text', { attrs: 'readonly' }) +
-      field('角色', 'role', u.role, 'select', { options: roles }) +
-      field('状态', 'status', u.status === 'active' || u.is_active ? 'active' : 'pending', 'select', { options: [{ v: 'active', t: '启用' }, { v: 'pending', t: '停用' }] }) +
-      '</div></form>',
-      '<button class="btn" data-hq-cancel>取消</button><button class="btn primary" data-hq-save>保存权限</button>');
+        field('登录账号', 'username', u.username, 'text', { attrs: 'readonly' }) +
+        field('姓名', 'name', u.name, 'text', { attrs: 'readonly' }) +
+        field('角色（仅标签）', 'role', u.role, 'select', { options: roles }) +
+        field('状态', 'status', u.status === 'active' || u.is_active ? 'active' : 'pending', 'select', { options: [{ v: 'active', t: '启用' }, { v: 'pending', t: '停用' }] }) +
+      '</div>' +
+      '<div class="hq-sec">授权身份 · 决定出库管理显示哪个工作台（可多选）</div>' +
+      '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">' +
+        ANCHOR.map(function (a) {
+          return '<label style="display:flex;gap:8px;align-items:flex-start;border:1.5px solid #e8e2da;border-radius:9px;padding:8px 10px;cursor:pointer">' +
+            '<input type="checkbox" data-anchor="' + a.p + '" style="margin-top:3px;accent-color:#c23616">' +
+            '<span><b style="display:block;font-size:12.5px">' + a.n + '</b><code style="font-size:10px;color:#a09890">' + a.p + '</code></span></label>';
+        }).join('') +
+      '</div>' +
+      '<div class="hq-sec">模块权限 · 决定菜单与按钮（逐条勾选）</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
+        '<button type="button" class="btn sm" id="hq-perm-all">全部勾选</button>' +
+        '<button type="button" class="btn sm" id="hq-perm-none">全部清空</button>' +
+        '<button type="button" class="btn sm" id="hq-perm-role">按角色载入默认</button>' +
+        '<span style="margin-left:auto;font-size:11.5px;color:#5e554c">已选 <b id="hq-perm-count" style="color:#c23616">0</b> / 30</span>' +
+      '</div>' +
+      '<div id="hq-perm-box">' +
+        groups.map(function (g, gi) {
+          return '<div style="border-top:1px dashed #e8e2da;padding:9px 0 4px">' +
+            '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:12px">' + g.title + '</b>' +
+            '<button type="button" data-hq-group="' + gi + '" style="margin-left:auto;border:none;background:none;color:#c23616;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">全选/清空本组</button></div>' +
+            '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:2px 12px">' +
+              g.perms.map(function (p) {
+                return '<label style="display:flex;gap:6px;align-items:center;font-size:11.5px;color:#5e554c;cursor:pointer">' +
+                  '<input type="checkbox" data-perm="' + p[0] + '" style="accent-color:#c23616">' + p[1] + '</label>';
+              }).join('') +
+            '</div></div>';
+        }).join('') +
+      '</div>' +
+      '<div class="hq-notice">保存时先删除该账号在 user_permissions 的全部记录，再把授权身份 + 模块权限一次性写回；已有个性化配置不与角色默认合并。</div>' +
+      '</form>';
+    var foot = '<span style="margin-right:auto;font-size:11.5px;color:#5e554c">将写入 <b id="hq-write-count" style="color:#c23616">0</b> 条</span>' +
+      '<button class="btn" data-hq-cancel>取消</button><button class="btn primary" data-hq-save>保存权限</button>';
+    var m = openModal('账号权限 · ' + username, body, foot);
     $('[data-hq-cancel]', m.root).onclick = m.close;
-    $('[data-hq-save]', m.root).onclick = function () {
+
+    function refreshCount() {
+      var np = $$('input[data-perm]:checked', m.root).length;
+      var na = $$('input[data-anchor]:checked', m.root).length;
+      var c = $('#hq-perm-count', m.root); if (c) c.textContent = np;
+      var w = $('#hq-write-count', m.root); if (w) w.textContent = np + na;
+    }
+    $$('input[data-perm],input[data-anchor]', m.root).forEach(function (cb) { cb.onchange = refreshCount; });
+    $('#hq-perm-all', m.root).onclick = function () { $$('input[data-perm]', m.root).forEach(function (c) { c.checked = true; }); refreshCount(); };
+    $('#hq-perm-none', m.root).onclick = function () { $$('input[data-perm]', m.root).forEach(function (c) { c.checked = false; }); refreshCount(); };
+    $('#hq-perm-role', m.root).onclick = function () {
+      var def = (H.ROLE_DEFAULT && H.ROLE_DEFAULT[$('#hq-perm-form [name=role]', m.root).value]) || (H.ROLE_DEFAULT && H.ROLE_DEFAULT.staff) || [];
+      $$('input[data-perm]', m.root).forEach(function (c) { c.checked = def.indexOf('all') >= 0 || def.indexOf(c.dataset.perm) >= 0; });
+      refreshCount(); toast('已按角色载入默认，可继续手动增删');
+    };
+    $$('[data-hq-group]', m.root).forEach(function (btn) {
+      btn.onclick = function () {
+        var box = $$('#hq-perm-box > div', m.root)[Number(btn.getAttribute('data-hq-group'))];
+        if (!box) return;
+        var cbs = $$('input[data-perm]', box);
+        var allChecked = cbs.length && cbs.every(function (c) { return c.checked; });
+        cbs.forEach(function (c) { c.checked = !allChecked; });
+        refreshCount();
+      };
+    });
+
+    var uid = u.id;
+    if (typeof uid === 'string' && uid.charAt(0) === 'u') {
+      var numId = Number(uid.substring(1)); if (!isNaN(numId)) uid = numId;
+    }
+    // 异步载入已有授权：个人配置优先，一条都没有才按角色兜底
+    (async function () {
+      var sb = typeof getSupabase === 'function' ? getSupabase() : null;
+      var perms = [];
+      if (sb && uid != null) {
+        try {
+          var res = await sb.from('user_permissions').select('permission').eq('user_id', uid);
+          if (res && !res.error && res.data) perms = res.data.map(function (x) { return x.permission; });
+        } catch (e) {}
+      }
+      if (!perms.length) perms = ((H.ROLE_DEFAULT && H.ROLE_DEFAULT[u.role || 'staff']) || (H.ROLE_DEFAULT && H.ROLE_DEFAULT.staff) || []).slice();
+      var isAll = perms.indexOf('all') >= 0;
+      $$('input[data-anchor]', m.root).forEach(function (cb) { cb.checked = perms.indexOf(cb.dataset.anchor) >= 0; });
+      $$('input[data-perm]', m.root).forEach(function (cb) { cb.checked = isAll || perms.indexOf(cb.dataset.perm) >= 0; });
+      refreshCount();
+    })();
+
+    $('[data-hq-save]', m.root).onclick = async function () {
       var b = this, v = formValues($('#hq-perm-form', m.root));
+      var anchors = $$('input[data-anchor]:checked', m.root).map(function (c) { return c.dataset.anchor; });
+      var perms = $$('input[data-perm]:checked', m.root).map(function (c) { return c.dataset.perm; });
+      var all = anchors.concat(perms);
+      if (v.role === 'admin' && all.indexOf('all') < 0) all.unshift('all');
       busy(b, '保存中', true);
-      Promise.resolve(SupaDB.updateUser(username, { role: v.role, status: v.status }))
-        .then(function () { m.close(); toast('权限已保存'); H.loadAll(); })
-        .catch(function (e) { busy(b, null, false); toast('保存失败：' + (e && e.message || e), 'err'); });
+      try {
+        await SupaDB.updateUser(username, { role: v.role, status: v.status });
+        var sb = typeof getSupabase === 'function' ? getSupabase() : null;
+        if (sb && uid != null) {
+          var d = await sb.from('user_permissions').delete().eq('user_id', uid);
+          if (d.error) throw new Error('清空旧权限失败：' + d.error.message);
+          if (all.length) {
+            var ins = await sb.from('user_permissions').insert(all.map(function (p) { return { user_id: uid, permission: p }; }));
+            if (ins.error) throw new Error('写入新权限失败：' + ins.error.message);
+          }
+        }
+        m.close(); toast('权限已保存：' + all.length + ' 条');
+        if (typeof clearPermissionCache === 'function') clearPermissionCache();
+        if (H.reloadPerms) await H.reloadPerms();
+        H.loadAll();
+      } catch (e) {
+        busy(b, null, false); toast('保存失败：' + (e && e.message || e), 'err');
+      }
     };
   }
 
@@ -1838,6 +1942,30 @@
     };
   }
 
+  // ---------- 权限拦截（v6.16）----------
+  // admin 全放行；权限未加载完成时不拦截，避免首帧误杀。
+  function denyIf(perm) {
+    if (!perm || !H.can || H.can(perm)) return false;
+    toast('无此操作权限（需要 ' + perm + '）', 'err');
+    return true;
+  }
+  var ACT_PERM = {
+    'item-edit': 'edit_inventory', 'po-edit': 'edit_purchase', 'po-view': 'view_purchase',
+    'po-stockin': 'confirm_stockin', 'si-accept': 'confirm_stockin',
+    'rq-view': 'view_requisition', 'rq-withdraw': 'withdraw_requisition',
+    'rq-out': 'confirm_stockout', 'so-view': 'view_stockout',
+    'spt-approve': 'confirm_stockin', 'spt-reject': 'confirm_stockin', 'spt-view': 'view_stockin',
+    'user-perm': 'view_users'
+  };
+  var BTN_PERM = [
+    ['新增物品', 'edit_inventory'], ['新增归属', 'manage_categories'],
+    ['新建采购单', 'create_purchase'], ['导入Excel', 'create_purchase'],
+    ['新建领用单', 'create_requisition'], ['新建退回单', 'create_requisition'],
+    ['邮寄出库', 'confirm_stockout'], ['填写并邮寄', 'confirm_stockout'],
+    ['领用出库', 'confirm_stockout'], ['仓库确定出库', 'confirm_stockout'],
+    ['导出', 'export_reports'], ['新增账号', 'view_users']
+  ];
+
   // ---------- 事件分发 ----------
   var ACTS = {
     'item-edit': function (id, b) { editItem(id, b); },
@@ -1865,7 +1993,10 @@
     if (drill) { e.preventDefault(); drillDown(drill.getAttribute('data-drill'), drill.getAttribute('data-own')); return; }
     var row = e.target.closest('.row-act');
     if (row) {
-      e.preventDefault(); var fn = ACTS[row.getAttribute('data-act')];
+      e.preventDefault();
+      var actName = row.getAttribute('data-act');
+      if (denyIf(ACT_PERM[actName])) return;
+      var fn = ACTS[actName];
       if (fn) fn(row.getAttribute('data-id'), row); else toast('未知操作', 'err');
       return;
     }
@@ -1882,6 +2013,9 @@
     // 否则弹窗里出现「填写并邮寄 ›」「仓库确定出库 ›」等字样会被冒泡再次触发（v6.12）。
     if (btn.closest('#hq-modal-root')) return;
     var txt = (btn.textContent || '').trim();
+    for (var pi = 0; pi < BTN_PERM.length; pi++) {
+      if (txt.indexOf(BTN_PERM[pi][0]) >= 0 && denyIf(BTN_PERM[pi][1])) return;
+    }
     var m0 = $('.mod:not(.hidden)'); var mod = m0 ? m0.id.replace('mod-', '') : '';
     if (txt.indexOf('新增物品') >= 0) editItem(null, btn);
     else if (txt.indexOf('新增归属') >= 0) addCategory(btn);
