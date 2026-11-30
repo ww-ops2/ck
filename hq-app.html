@@ -9,7 +9,7 @@
   // 用云端 version.json（no-store）做权威比对，不一致就强制硬刷新到带 _relver= 的新 URL。
   // 与列车 index.html 的自检相互独立（localStorage 键不同），互不触发。
   (function () {
-    var APP_VERSION = '6.15';
+    var APP_VERSION = '6.17';
     var reloading = false;
     function forceReload() {
       if (reloading) return;
@@ -307,10 +307,10 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 #mod-stockout .tag.o{background:var(--warning-bg);color:var(--warning)}
 </style>
 <!-- 数据层：本地 supabase-js + 主体隔离数据访问层（复用列车，自动按 subject=hq 过滤） -->
-<script src="js/vendor/supabase.min.js?v=6.15"></script>
-<script src="js/supabase-db.js?v=6.15"></script>
-<script src="js/toast.js?v=6.15"></script>
-<script src="js/hq-foundation.js?v=6.15"></script>
+<script src="js/vendor/supabase.min.js?v=6.17"></script>
+<script src="js/supabase-db.js?v=6.17"></script>
+<script src="js/toast.js?v=6.17"></script>
+<script src="js/hq-foundation.js?v=6.17"></script>
 </head>
 <body>
 <div class="app">
@@ -789,7 +789,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
           <div class="ph"><div class="pt"><span class="bar"></span>业务流程说明 · 六条链路（按用途归属分链路流转）</div></div>
           <div style="margin:0 0 12px;padding:10px 12px;background:var(--accent-glow);border:1.5px solid var(--border-accent);border-radius:9px;font-size:12px;color:var(--text-secondary);line-height:1.85">
             <b>岗位口径（2026-11-25 定稿）：</b>行政 / 库存 / 仓库 为<b>同一岗位</b>，系统统一记为「<b>仓库</b>」；末端「数据确认 / 实体库存确定 / 确定数量金额 / 确定出库」均由该岗位办理。<br>
-            全流程<b>无审核、无核销节点</b>：业务方申请或录入 → 下一岗位办理 → 仓库确定（回写库存 / 出库）。<b>团号必填</b>、客户信息<b>手动填写</b>；角色权限拦截与流程衔接待各模块建完后统一调整，当前只展示流转、不拦截操作。
+            全流程<b>无审核、无核销节点</b>：业务方申请或录入 → 下一岗位办理 → 仓库确定（回写库存 / 出库）。<b>团号必填</b>、客户信息<b>手动填写</b>；v6.16 起账号与模块权限<b>按主体隔离</b>（总部账号不影响列车），可在「账号管理 → 权限」逐条勾选身份与模块权限，菜单与按钮按授权显隐。
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:12.2px;line-height:1.9;color:var(--text-secondary)">
             <div style="border:1.5px solid var(--border);border-radius:10px;padding:12px 14px">
@@ -853,8 +853,8 @@ function toggleTour(headEl){
 }
 </script>
 <!-- 真实数据驱动：从 SupaDB 拉取 hq 主体数据并填充全部模块（空库显示引导，不造假） -->
-<script src="js/hq-app.js?v=6.15"></script>
+<script src="js/hq-app.js?v=6.17"></script>
 <!-- 操作层：所有按钮/弹窗/写库（依赖 hq-app.js 暴露的 HQApp） -->
-<script src="js/hq-actions.js?v=6.15"></script>
+<script src="js/hq-actions.js?v=6.17"></script>
 </body>
 </html>
