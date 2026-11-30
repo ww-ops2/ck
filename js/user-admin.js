@@ -97,19 +97,23 @@
   };
   const ALL_PERMISSIONS = Object.keys(PERM_LABELS);
 
-  // 权限按模块分组展示，便于「仅查看」授权一目了然
+  // 权限按模块分组展示（10 组 30 项，v6.17）：
+  //   view_* = 「显示菜单」权限，勾选后左侧出现该模块；其余 = 「页面按钮」权限，勾选后模块内可操作。
   const PERM_GROUPS = [
     { title: '仪表盘', perms: ['view_dashboard'] },
-    { title: '库存管理', perms: ['view_inventory', 'manage_inventory', 'edit_inventory', 'adjust_stock', 'supplement_info'] },
+    { title: '库存概览', perms: ['view_inventory', 'manage_inventory', 'edit_inventory', 'adjust_stock', 'supplement_info'] },
     { title: '品类管理', perms: ['view_categories', 'manage_categories'] },
-    { title: '采购单', perms: ['view_purchase', 'create_purchase', 'edit_purchase', 'delete_purchase'] },
+    { title: '采购单管理', perms: ['view_purchase', 'create_purchase', 'edit_purchase', 'delete_purchase'] },
     { title: '入库管理', perms: ['view_stockin', 'confirm_stockin'] },
-    { title: '领用单', perms: ['view_requisition', 'create_requisition', 'edit_requisition', 'withdraw_requisition', 'delete_requisition', 'approve_requisition'] },
+    { title: '领用单管理', perms: ['view_requisition', 'create_requisition', 'edit_requisition', 'withdraw_requisition', 'delete_requisition', 'approve_requisition'] },
     { title: '出库管理', perms: ['view_stockout', 'confirm_stockout'] },
-    { title: '报表与汇总', perms: ['view_reports', 'view_monthly', 'view_analytics', 'export_reports'] },
+    { title: '统计报表', perms: ['view_reports', 'view_monthly', 'view_analytics', 'export_reports'] },
     { title: '操作记录', perms: ['view_history'] },
     { title: '系统管理', perms: ['view_users', 'view_roles', 'admin_settings'] }
   ];
+
+  // 权限类型：view_* = 显示菜单，其余 = 页面按钮（用于勾选界面标注，v6.17）
+  function permKind(p) { return p.indexOf('view_') === 0 ? 'menu' : 'act'; }
 
   const ROLE_LABELS = {
     staff: '员工',
@@ -324,16 +328,37 @@
     const roleSelect = document.getElementById('user-perms-role-select');
     const container = document.getElementById('user-permissions-list');
 
-    // render checkboxes (grouped by module)
+    // render checkboxes (grouped by module, v6.17：每项标注「显示菜单 / 页面按钮」)
     function renderPerms(selectedPerms) {
       const groupsHtml = PERM_GROUPS.map(g => {
-        const items = g.perms.filter(p => PERM_LABELS[p]).map(p =>
-          `<label style="display:flex;align-items:center;gap:6px;margin:5px 0;font-size:13px;"><input type="checkbox" data-perm="${p}"> ${PERM_LABELS[p] || p}</label>`
-        ).join('');
+        const items = g.perms.filter(p => PERM_LABELS[p]).map(p => {
+          const kind = permKind(p);
+          const tag = kind === 'menu'
+            ? '<span style="font-size:10px;color:#2563eb;background:#eaf1ff;border-radius:4px;padding:0 5px;margin-left:4px;">显示菜单</span>'
+            : '<span style="font-size:10px;color:#b45309;background:#fff7e6;border-radius:4px;padding:0 5px;margin-left:4px;">页面按钮</span>';
+          return `<label style="display:flex;align-items:center;gap:6px;margin:5px 0;font-size:13px;"><input type="checkbox" data-perm="${p}"> ${PERM_LABELS[p] || p}${tag}</label>`;
+        }).join('');
         return `<div style="margin:10px 0;"><div style="font-weight:600;font-size:12px;color:var(--text-muted);margin-bottom:4px;border-bottom:1px solid var(--border, #eee);padding-bottom:3px;">${g.title}</div>${items}</div>`;
       }).join('');
-      container.innerHTML = groupsHtml;
+      const legend = '<div style="font-size:11px;color:var(--text-muted);margin-bottom:6px;line-height:1.7;">'
+        + '<span style="color:#2563eb;">■ 显示菜单</span>：勾选后左侧出现该模块　'
+        + '<span style="color:#b45309;">■ 页面按钮</span>：勾选后模块内可操作<br>'
+        + '管理员固定全权，不受勾选影响。菜单与按钮完全按勾选结果展示。</div>';
+      container.innerHTML = legend + groupsHtml;
       container.querySelectorAll('input[type=checkbox]').forEach(cb => { if (selectedPerms.includes(cb.dataset.perm)) cb.checked = true; });
+    }
+
+    // 权限来源状态提示（v6.17）
+    function setPermSourceBadge(source) {
+      const el = document.getElementById('user-perm-source-badge');
+      if (!el) return;
+      if (source === 'user') {
+        el.innerHTML = '● 已单独调整（个人权限，完全以此为准）';
+        el.style.cssText = 'font-size:12px;color:#b45309;background:#fff7e6;border:1px solid #f0d9a8;border-radius:6px;padding:6px 10px;margin-bottom:6px;';
+      } else {
+        el.innerHTML = '● 跟随角色默认（改角色模板会同步）';
+        el.style.cssText = 'font-size:12px;color:#16a34a;background:#e8f7ee;border:1px solid #bfe6cd;border-radius:6px;padding:6px 10px;margin-bottom:6px;';
+      }
     }
 
     // load existing user perms (async from Supabase)
@@ -344,6 +369,7 @@
     if (roleSelect) roleSelect.value = normalizeRole(user.role || 'staff');
     const base = getDefaultPermsForRole(roleSelect ? normalizeRole(roleSelect.value) : normalizeRole(user.role || 'staff'));
     renderPerms(base);
+    if (!hasCustomPerms) setPermSourceBadge('role');
 
     // async fetch actual permissions from Supabase
     (async function() {
@@ -363,6 +389,7 @@
             // 若管理员曾为该用户单独配置过权限，直接以个性化权限为准，
             // 不再合并角色默认，否则取消角色默认权限后重新打开会恢复。
             renderPerms(existing);
+            setPermSourceBadge('user');
           }
         }
       } catch(e) {
@@ -378,6 +405,7 @@
         existing = [];
         hasCustomPerms = false;
         renderPerms(newBase);
+        setPermSourceBadge('role');
       });
     }
 
@@ -429,6 +457,50 @@
           if (typeof showToast === 'function') showToast('保存失败','error');
         } finally {
           if (typeof hideButtonLoading === 'function') hideButtonLoading('save-user-perms-btn');
+        }
+      });
+    }
+
+    // 恢复角色默认（v6.17）：删除个人覆盖记录，权限回退到角色默认模板
+    const resetBtn = document.getElementById('reset-user-perms-btn');
+    if (resetBtn) {
+      const newReset = resetBtn.cloneNode(true);
+      resetBtn.parentNode.replaceChild(newReset, resetBtn);
+      newReset.addEventListener('click', async () => {
+        const doReset = async () => {
+          if (typeof showButtonLoading === 'function') showButtonLoading('reset-user-perms-btn', '恢复中...');
+          try {
+            var nid = user.id;
+            if (typeof nid === 'string' && nid.charAt(0) === 'u') {
+              var stripped = nid.substring(1);
+              var num = Number(stripped);
+              if (!isNaN(num)) nid = num;
+            }
+            const sb = typeof getSupabase === 'function' ? getSupabase() : null;
+            if (sb && nid != null && !isNaN(nid)) {
+              const { error: delErr } = await sb.from('user_permissions').delete().eq('user_id', nid);
+              if (delErr) throw new Error('清除个人权限失败: ' + delErr.message);
+            }
+            // 角色也恢复到用户档案里的原始角色
+            if (roleSelect) roleSelect.value = normalizeRole(user.role || 'staff');
+            const base = getDefaultPermsForRole(normalizeRole(user.role || 'staff'));
+            renderPerms(base);
+            existing = [];
+            hasCustomPerms = false;
+            setPermSourceBadge('role');
+            if (typeof clearPermissionCache === 'function') clearPermissionCache();
+            if (typeof showToast === 'function') showToast('已恢复角色默认，请点「保存权限」写入', 'info');
+          } catch (e) {
+            console.warn('恢复角色默认失败', e);
+            if (typeof showToast === 'function') showToast('恢复失败', 'error');
+          } finally {
+            if (typeof hideButtonLoading === 'function') hideButtonLoading('reset-user-perms-btn');
+          }
+        };
+        if (typeof showConfirm === 'function') {
+          showConfirm('清除该用户的单独权限，恢复到角色默认模板？保存后生效。', doReset, { confirmText: '确认恢复', danger: false, icon: '↩️' });
+        } else {
+          doReset();
         }
       });
     }
