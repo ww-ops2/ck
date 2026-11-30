@@ -26,8 +26,10 @@ async function initAuth() {
       const hint = document.getElementById('login-subject-group');
       if (hint) {
         hint.innerHTML = '<div style="padding:12px;border-radius:8px;background:var(--danger-bg);color:var(--danger);font-size:13px;line-height:1.6;">' +
-          '数据库尚未执行 v5.93 多主体迁移，暂无法登录。<br>请联系管理员在 Supabase SQL Editor 执行 ' +
-          '<code>database/migrations/20261123_multi_subject.sql</code> 后刷新。</div>';
+          '数据库迁移未就绪，暂无法登录。<br>请在 Supabase SQL Editor 依次执行：' +
+          '<code>20261123_multi_subject.sql</code>（多主体基础）、' +
+          '<code>20261127_account_subject.sql</code>（账号/权限按主体隔离）、' +
+          '<code>20261130_role_permissions_subject.sql</code>（角色权限模板按主体隔离），然后刷新。</div>';
       }
       const sub = document.getElementById('login-subject');
       if (sub) sub.disabled = true;
@@ -150,26 +152,25 @@ async function handleLogin(e) {
     return;
   }
 
-  // 普通用户登录 — 合并三源数据（Supabase + _appCache + localStorage）
-  let users = mergeAllUserSources();
+  // v6.16：先把会话主体切到登录所选主体，确保 getUsers()/权限查询都按本主体过滤。
+  setCurrentSubject(loginSubject);
 
-  // 额外尝试 SupaDB.getUsers() 补充云端数据
+  // 普通用户登录 — 云端账号为准（已按 subject 过滤：本主体 + shared admin）
+  let users = [];
   try {
     if (typeof SupaDB !== 'undefined' && SupaDB.getUsers) {
       const cloudUsers = await SupaDB.getUsers();
-      if (cloudUsers && cloudUsers.length > 0) {
-        var existNames = {};
-        users.forEach(function(u) { existNames[u.username] = true; });
-        cloudUsers.forEach(function(u) {
-          if (u && u.username && !existNames[u.username]) {
-            users.push(u);
-            existNames[u.username] = true;
-          }
-        });
-      }
+      if (cloudUsers && cloudUsers.length) users = cloudUsers;
     }
   } catch (e) {
     console.warn('[Auth] SupaDB.getUsers() failed:', e.message);
+  }
+  // 云端不可用时用本地缓存兜底，但只取本主体/无 subject 的历史记录，防止串主体
+  if (!users.length) {
+    const localUsers = mergeAllUserSources().filter(function (u) {
+      return !u.subject || u.subject === loginSubject || u.subject === 'shared';
+    });
+    users = localUsers;
   }
 
   var user = users.find(function(u) { return u.username === phone; });
@@ -182,14 +183,12 @@ async function handleLogin(e) {
     showToast('您的账号正在等待管理员审核，请稍后再试', 'warning');
     return;
   }
-  // v5.93 主体权限：普通账号暂绑定 train；总部目前仅 admin 可进。
-  // user.subject 若维护了则以其为准（预留未来按主体分配账号）
+  // v6.16：账号按主体隔离。本主体账号或跨主体 admin(shared) 放行；其他主体账号拒绝。
   const userSubject = (user && user.subject) ? user.subject : 'train';
-  if (loginSubject !== userSubject) {
+  if (userSubject !== loginSubject && userSubject !== 'shared') {
     showToast('该账号无权访问此主体，请联系管理员', 'warning');
     return;
   }
-  setCurrentSubject(loginSubject);
   currentUserFallback = {
     id: user.id,
     username: user.username,
@@ -589,14 +588,10 @@ window.updateUserDisplay = updateUserDisplay;
 window.updateMenuByRole = function(){
   try {
     const u = currentUserFallback; if (!u) return;
-    const roleMenuAccess = {
-      admin: ['dashboard','inventory','categories','purchase','stock-in','requisition','stock-out','reports','analytics','history','admin-users','admin-roles','admin-settings'],
-      purchase: ['dashboard','inventory','categories','purchase','reports','analytics'],
-      warehouse: ['dashboard','inventory','categories','stock-in','stock-out','reports','analytics'],
-      finance: ['dashboard','inventory','categories','purchase','stock-in','requisition','stock-out','reports','analytics','history'],
-      staff: ['dashboard','inventory','requisition','stock-out']
-    };
-    // 各模块对应的「仅查看」权限：持有即可进入模块（配合模块内动作权限实现只读）
+    const isAdmin = (u.role === 'admin');
+    // v6.17：菜单显隐完全由权限勾选驱动，不再用角色硬编码白名单。
+    //   勾了 view_* → 出现对应模块菜单；页面内按钮由动作权限控制（见各模块 hasPermission）。
+    //   管理员固定全权（hasPermission 对 admin 恒 true，且这里额外保证全显）。
     const moduleViewPerm = {
       'dashboard': 'view_dashboard',
       'inventory': 'view_inventory',
@@ -613,16 +608,23 @@ window.updateMenuByRole = function(){
       'admin-roles': 'view_roles',
       'admin-settings': 'admin_settings'
     };
-    const accessible = roleMenuAccess[u.role] || roleMenuAccess['staff'];
-    // 角色默认可见 + 单独授权的「仅查看」权限可见（管理员因含 all 始终可见）
     document.querySelectorAll('.nav-item').forEach(item => {
       const m = item.dataset.module;
       if (!m) return;
-      let show = accessible.includes(m);
-      if (!show && moduleViewPerm[m] && typeof hasPermission === 'function' && hasPermission(moduleViewPerm[m])) show = true;
+      let show = isAdmin;
+      if (!show && moduleViewPerm[m] && typeof hasPermission === 'function') {
+        show = hasPermission(moduleViewPerm[m]);
+      }
       item.style.display = show ? 'flex' : 'none';
     });
-    document.querySelectorAll('.admin-only').forEach(s=> s.style.display = (u.role==='admin') ? 'block' : 'none');
+    // 系统管理分区：admin 恒显示；非 admin 当区内有可见菜单项时才显示（如给财务单独授权 view_users）
+    document.querySelectorAll('.admin-only').forEach(function(section){
+      if (isAdmin) { section.style.display = 'block'; return; }
+      const anyVisible = Array.prototype.slice.call(section.querySelectorAll('.nav-item')).some(function(it){
+        return it.style.display !== 'none';
+      });
+      section.style.display = anyVisible ? 'block' : 'none';
+    });
     // 登录后按角色/权限显隐「新建领用单」等动作按钮（DOMContentLoaded 阶段 currentUser 为空会误隐藏）
     if (typeof updateRequisitionCreateBtnVisibility === 'function') updateRequisitionCreateBtnVisibility();
   } catch(e){}
