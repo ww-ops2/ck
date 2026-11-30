@@ -74,6 +74,8 @@ $filesToPush = @(
     "database/migrations/20260821_po_locked.sql",
     "database/migrations/20261125_hq_flow_columns.sql",
     "database/migrations/20261126_hq_identity_roles.sql",
+    "database/migrations/20261127_account_subject.sql",
+    "database/migrations/20261130_role_permissions_subject.sql",
     "js/admin-bindings.js",
     "js/app.js",
     "js/hq-custom.js",
@@ -148,7 +150,7 @@ foreach ($relPath in $filesToPush) {
         $cloudSha = $resp.sha
     } catch {}
 
-    $msg = "v6.15 " + $(if ($cloudSha) { "update" } else { "add" }) + " $relPath"
+    $msg = "v6.17 " + $(if ($cloudSha) { "update" } else { "add" }) + " $relPath"
     $body = @{
         message = $msg
         content = $b64
