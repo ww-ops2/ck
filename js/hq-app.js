@@ -1168,13 +1168,25 @@
   }
 
   // ---------- 模块切换（复用设计稿逻辑）+ 操作人 ----------
+  var HQ_ROLE_LABELS = {
+    admin: '管理员', purchase: '采购员', purchaser: '采购员',
+    warehouse: '仓库管理员', finance: '财务', staff: '员工'
+  };
   function renderOperator() {
-    var op = $('hq-op-badge');
-    if (!op) return;
     var who = null;
     try { who = JSON.parse(localStorage.getItem('currentUser') || 'null'); } catch (e) {}
     if (!who) { try { who = JSON.parse(sessionStorage.getItem('inv_session') || 'null'); } catch (e) {} }
-    op.textContent = (who && (who.name || who.username)) ? ('操作人：' + (who.name || who.username)) : '';
+    var nm = (who && (who.name || who.username)) || '';
+    var role = (who && who.role) || '';
+    // 右上角操作人徽标
+    var op = $('hq-op-badge');
+    if (op) op.textContent = nm ? ('操作人：' + nm) : '';
+    // 左下角侧边栏账号卡（原来是设计稿写死的「管理员 / admin」）
+    // 注意 $ 是 getElementById 封装，这里必须用 querySelector
+    var nameEl = document.querySelector('.sidebar-footer .user-name');
+    if (nameEl) nameEl.textContent = nm || '未登录';
+    var roleEl = document.querySelector('.sidebar-footer .user-role');
+    if (roleEl) roleEl.textContent = HQ_ROLE_LABELS[role] || role || '-';
   }
 
   function bindTopButtons() {
