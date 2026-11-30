@@ -45,7 +45,8 @@ function setCurrentSubject(code) {
   } catch (e) {}
 })();
 
-// 参与主体隔离的业务表（权限/账号表不在此列）
+// 参与主体隔离的表（v6.16 起账号/权限也纳入：两个主体各一套，同名账号互不干扰）
+// admin 的 subject='shared'，登录跨主体；账号列表用 _rawSupabase + or 查询把 shared 一并带出。
 const SUBJECT_SCOPED_TABLES = {
   categories: 1, inventory_items: 1,
   purchase_orders: 1, purchase_order_items: 1,
@@ -55,7 +56,9 @@ const SUBJECT_SCOPED_TABLES = {
   inventory_adjustments: 1, tour_names: 1,
   consumption_standards: 1, settings: 1,
   item_history: 1, audit_logs: 1,
-  non_purchase_stock_in: 1, loss_records: 1
+  non_purchase_stock_in: 1, loss_records: 1,
+  users: 1, user_permissions: 1,
+  role_permissions: 1  // v6.17：角色默认权限模板按主体隔离，两主体各一套角色权限
 };
 
 /** 迁移自检：subjects 字典表存在即视为已迁移。未通过则阻止登录，避免全站崩溃 */
@@ -66,6 +69,14 @@ async function checkSubjectMigration() {
   try {
     const res = await sb.from('subjects').select('code').limit(1);
     if (res && res.error) return false;
+    // v6.16：账号/权限表已纳入主体隔离，须确认 subject 列存在，否则查询会因缺列报错
+    const u = await sb.from('users').select('subject').limit(1);
+    if (u && u.error) return false;
+    const p = await sb.from('user_permissions').select('subject').limit(1);
+    if (p && p.error) return false;
+    // v6.17：角色权限模板表也纳入隔离，须确认 subject 列存在
+    const rp = await sb.from('role_permissions').select('subject').limit(1);
+    if (rp && rp.error) return false;
     _subjectReady = true;
     return true;
   } catch (e) {
@@ -512,22 +523,17 @@ const SupaDB = {
   async createUser(userData) {
     const sb = getSupabase();
     if (!sb) throw new Error('Supabase not available');
-    // 云端 users 表仅有基础字段 + is_active，status 映射为 is_active
-    // 兼容旧 'u' 前缀 ID → 纯数字
-    var safeId = userData.id;
-    if (typeof safeId === 'string' && safeId.charAt(0) === 'u') {
-      var n = Number(safeId.substring(1));
-      if (!isNaN(n)) safeId = n;
-    }
+    // v6.16：账号按主体隔离，唯一键为 (subject, username)。
+    // id 交给数据库 BIGSERIAL 自增，避免 train/hq 前端各自 maxId+1 撞号。
+    // getSupabase() 的 upsert 包装会自动补 subject=当前主体。
     const { data, error } = await sb
       .from('users')
       .upsert({
-        id: safeId,
         username: userData.username,
         name: userData.name || userData.username,
         role: userData.role || 'staff',
         is_active: userData.status === 'active'
-      }, { onConflict: 'username' })
+      }, { onConflict: 'subject,username' })
       .select()
       .single();
     if (error) throw new Error('用户创建失败: ' + error.message);
@@ -542,10 +548,25 @@ const SupaDB = {
   },
 
   async getUsers() {
-    const sb = getSupabase();
-    const data = await _sbQuery(
-      sb.from('users').select('*').order('id', { ascending: true })
-    );
+    // v6.16 账号按主体隔离：本主体账号 + 跨主体 admin(subject='shared') 都要看到。
+    // 用原始客户端绕过自动 subject 注入，显式 or 过滤（getSupabase 只支持单值 eq）。
+    const sb = _rawSupabase();
+    const subj = (typeof getCurrentSubject === 'function') ? getCurrentSubject() : 'train';
+    let data = [];
+    if (sb) {
+      data = await _sbQuery(
+        sb.from('users').select('*')
+          .or('subject.eq.' + subj + ',subject.eq.shared')
+          .order('id', { ascending: true })
+      );
+      // 兼容迁移前数据（无 subject 列时 or 会报错，回退为全量读）
+      if (!data || !data.length) {
+        const all = await _sbQuery(sb.from('users').select('*').order('id', { ascending: true }));
+        if (all && all.length) {
+          data = all.filter(function(u) { return !u.subject || u.subject === subj || u.subject === 'shared'; });
+        }
+      }
+    }
     // 转换 is_active → status，兼容本地 localStorage 格式
     return (data || []).map(function(u) {
       if (u.status === undefined || u.status === null) {
