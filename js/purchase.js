@@ -831,8 +831,8 @@ function renderCategoryList() {
     addCatBtn.style.display = canManage ? '' : 'none';
   }
 
-  // 只有管理员才能编辑和删除品类
-  const isAdmin = currentUser && currentUser.role === 'admin';
+  // v6.17：品类编辑/删除按 manage_categories 权限驱动（原仅 admin 可见，导致授权用户看不到按钮）
+  const isAdmin = (typeof hasPermission === 'function') ? hasPermission('manage_categories') : (currentUser && currentUser.role === 'admin');
 
   if (categories.length === 0) {
     container.innerHTML = '<div class="empty-state">暂无品类，点击上方按钮新增</div>';
@@ -2895,7 +2895,8 @@ function renderConsumptionStandardsPanel() {
 
   loadConsumptionStandards();
 
-  const isAdmin = (typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'admin');
+  // v6.17：消耗标准（系统配置）按 admin_settings 权限驱动，授权用户也可管理
+  const isAdmin = (typeof hasPermission === 'function') ? hasPermission('admin_settings') : (typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'admin');
 
   // 获取所有库存物品名用于下拉
   let inventory = (typeof _appCache !== 'undefined' && _appCache.inventory) ? _appCache.inventory : [];
