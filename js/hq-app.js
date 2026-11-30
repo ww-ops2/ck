@@ -1170,7 +1170,9 @@
   // ---------- 模块切换（复用设计稿逻辑）+ 操作人 ----------
   var HQ_ROLE_LABELS = {
     admin: '管理员', purchase: '采购员', purchaser: '采购员',
-    warehouse: '仓库管理员', finance: '财务', staff: '员工'
+    warehouse: '仓库管理员', finance: '财务', staff: '员工',
+    // v6.22：注册弹窗按 hq 主体提交的角色（业务身份），显示中文而非原始 key
+    anchor: '主播', sales: '销售', planner: '计调', wh: '仓库'
   };
   function renderOperator() {
     var who = null;
