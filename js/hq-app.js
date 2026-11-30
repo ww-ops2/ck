@@ -1200,8 +1200,8 @@
     }
     var ex = $('hq-btn-exit');
     if (ex) ex.onclick = logout;
-    // 侧边栏底部「退出」原来没有任何绑定，点不动（v6.14 修）
-    var lo = $('.btn-logout');
+    // 侧边栏底部「退出」：注意 $ 是 getElementById 封装，class 必须用 querySelector（v6.21 修，之前 v6.14 的 $('.btn-logout') 一直返回 null 没绑上）
+    var lo = document.querySelector('.btn-logout');
     if (lo) lo.onclick = logout;
     var rf = $('hq-btn-refresh');
     if (rf) rf.onclick = function () { loadAll(); };
