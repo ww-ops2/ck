@@ -64,7 +64,8 @@
     myAccount = {
       id: (who && who.id != null) ? who.id : null,
       username: (who && (who.username || who.phone)) || '',
-      name: (who && who.name) || (who && who.username) || ''
+      name: (who && who.name) || (who && who.username) || '',
+      role: (who && who.role) || ''
     };
     return myAccount;
   }
@@ -96,6 +97,83 @@
       }
     } catch (e) {}
   }
+
+  // ---------- 模块权限（v6.16）----------
+  // 方案 A：与列车共用同一批 30 个权限点（users / user_permissions 无 subject 列，按人存储）。
+  // 个人授权优先；该账号一条授权都没有时按角色默认兜底，避免新账号整页空白。
+  var HQ_PERM_GROUPS = [
+    { title: '仪表盘', perms: [['view_dashboard','查看仪表盘']] },
+    { title: '库存概览', perms: [['view_inventory','查看库存'],['manage_inventory','库存管理'],['edit_inventory','编辑库存项'],['adjust_stock','库存调整'],['supplement_info','补充信息']] },
+    { title: '品类管理', perms: [['view_categories','查看品类'],['manage_categories','品类管理']] },
+    { title: '采购单', perms: [['view_purchase','查看采购单'],['create_purchase','创建采购单'],['edit_purchase','编辑采购单'],['delete_purchase','删除采购单']] },
+    { title: '入库管理', perms: [['view_stockin','查看入库'],['confirm_stockin','入库确认']] },
+    { title: '领用单', perms: [['view_requisition','查看领用单'],['create_requisition','创建领用单'],['edit_requisition','编辑领用单'],['withdraw_requisition','撤回领用单'],['delete_requisition','删除领用单'],['approve_requisition','审核领用单']] },
+    { title: '出库管理', perms: [['view_stockout','查看出库'],['confirm_stockout','出库确认']] },
+    { title: '报表与汇总', perms: [['view_reports','查看团期报表'],['view_monthly','查看出入库明细'],['view_analytics','查看数据分析'],['export_reports','导出报表']] },
+    { title: '操作记录', perms: [['view_history','查看操作记录']] },
+    { title: '系统管理', perms: [['view_users','查看账号'],['view_roles','查看角色权限'],['admin_settings','系统设置']] }
+  ];
+  var HQ_ROLE_DEFAULT = {
+    admin: ['all'],
+    purchase: ['view_dashboard','view_inventory','view_categories','view_purchase','view_reports','view_analytics','create_purchase','edit_purchase','delete_purchase','supplement_info','manage_categories','export_reports'],
+    warehouse: ['view_dashboard','view_inventory','view_categories','view_stockin','view_stockout','view_reports','view_analytics','edit_inventory','manage_inventory','adjust_stock','confirm_stockin','confirm_stockout','approve_requisition','supplement_info','manage_categories','export_reports'],
+    finance: ['view_dashboard','view_inventory','view_categories','view_purchase','view_stockin','view_requisition','view_stockout','view_reports','view_analytics','view_history','view_monthly','export_reports'],
+    staff: ['view_dashboard','view_inventory','view_requisition','view_stockout','create_requisition','edit_requisition','withdraw_requisition']
+  };
+  var MOD_PERM = {
+    dashboard: 'view_dashboard', inventory: 'view_inventory', categories: 'view_categories',
+    purchase: 'view_purchase', stockin: 'view_stockin', specialin: 'view_stockin',
+    requisition: 'view_requisition', stockout: 'view_stockout', monthly: 'view_monthly',
+    reports: 'view_reports', analytics: 'view_analytics', history: 'view_history',
+    adminuser: 'view_users', adminset: 'view_roles'
+  };
+  var myPerms = null; // null = 未加载，此时不拦截，避免首帧菜单闪空
+  var myRole = 'staff';
+
+  function roleOfMe() {
+    if (myAccount.role) return myAccount.role;
+    var u = (D.users || []).filter(function (x) {
+      return (myAccount.id != null && String(x.id) === String(myAccount.id)) ||
+             (!!myAccount.username && x.username === myAccount.username);
+    })[0];
+    return (u && u.role) || 'staff';
+  }
+  async function loadMyPerms() {
+    readMyAccount();
+    myRole = roleOfMe();
+    if (myRole === 'admin') { myPerms = new Set(['all']); return myPerms; }
+    var sb = (typeof getSupabase === 'function') ? getSupabase() : null;
+    var perms = [];
+    if (sb && myAccount.id != null) {
+      try {
+        var res = await sb.from('user_permissions').select('permission').eq('user_id', myAccount.id);
+        if (res && !res.error && res.data) perms = res.data.map(function (x) { return x.permission; });
+      } catch (e) {}
+    }
+    // 个人授权为空 → 角色兜底（新账号至少能看到该角色的基础模块）
+    if (!perms.length) perms = (HQ_ROLE_DEFAULT[myRole] || HQ_ROLE_DEFAULT.staff).slice();
+    myPerms = new Set(perms);
+    return myPerms;
+  }
+  function hqCan(perm) {
+    if (!perm || myPerms === null) return true;
+    if (myPerms.has('all') || myPerms.has(perm)) return true;
+    return false;
+  }
+  function applyMenuPerms() {
+    if (myPerms === null) return;
+    var items = document.querySelectorAll('.nav-item[data-mod]');
+    var firstVisible = null;
+    items.forEach(function (el) {
+      var p = MOD_PERM[el.getAttribute('data-mod')];
+      var show = !p || hqCan(p);
+      el.style.display = show ? '' : 'none';
+      if (show && !firstVisible) firstVisible = el;
+    });
+    var cur = document.querySelector('.nav-item.active');
+    if (cur && cur.style.display === 'none' && firstVisible) firstVisible.click();
+  }
+  async function reloadPerms() { await loadMyPerms(); applyMenuPerms(); }
 
   // 明细归一化：SupaDB getter 返回原始行，明细在 xxx_items 键下
   function itemsOf(row) {
@@ -1127,6 +1205,7 @@
     renderOperator();
     bindTopButtons();
     loadAll();
+    reloadPerms(); // 按账号权限过滤菜单；读不到授权时按角色兜底
     // 照搬列车：30s 自动同步 + 切回页面刷新
     setInterval(function () { if (!document.hidden) loadAll(); }, 30000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) loadAll(); });
@@ -1149,6 +1228,9 @@
     getIdentity: function () { return curIdentity; },
     getMyRoles: function () { return myRoles.slice(); },
     getMyAccount: function () { return myAccount; },
+    can: hqCan, reloadPerms: reloadPerms, applyMenuPerms: applyMenuPerms,
+    PERM_GROUPS: HQ_PERM_GROUPS, ROLE_DEFAULT: HQ_ROLE_DEFAULT,
+    getMyPerms: function () { return myPerms ? Array.from(myPerms) : []; },
     soStage: soStage, soFlow: soFlow
   };
 
