@@ -15,7 +15,7 @@
   //    确保“长时间开着页面”也能自动升级到最新版（收藏夹点开场景同样覆盖）。
   // 3) localStorage 兜底（离线时按上次记录的版本判断）。
   (function() {
-    var APP_VERSION = '6.15';
+    var APP_VERSION = '6.17';
     var reloading = false;
     function forceReload() {
       if (reloading) return;
@@ -50,10 +50,10 @@
     } catch (e) {}
   })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=6.15">
-  <link rel="stylesheet" href="css/redesign.css?v=6.15">
+  <link rel="stylesheet" href="css/style.css?v=6.17">
+  <link rel="stylesheet" href="css/redesign.css?v=6.17">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400;1,9..40,500&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script src="js/vendor/chart.umd.min.js?v=6.15"></script>
+  <script src="js/vendor/chart.umd.min.js?v=6.17"></script>
 </head>
 <body>
   <!-- ===== 登录界面 — 动画角色版 ===== -->
@@ -1870,7 +1870,7 @@
       <div class="modal-body">
         <div class="form-row">
           <div class="form-group">
-            <label>角色</label>
+            <label>角色（选角色=套用该角色默认权限，可继续逐项微调）</label>
             <select id="user-perms-role-select">
               <option value="staff">员工</option>
               <option value="purchase">采购员</option>
@@ -1880,11 +1880,13 @@
             </select>
           </div>
         </div>
+        <div id="user-perm-source-badge"></div>
         <div id="user-permissions-list" style="margin-top:12px;"></div>
       </div>
       <div class="modal-footer">
         <button class="btn modal-cancel">取消</button>
-        <button class="btn btn-accent" id="save-user-perms-btn">保存</button>
+        <button class="btn" id="reset-user-perms-btn" style="margin-right:6px;">恢复角色默认</button>
+        <button class="btn btn-accent" id="save-user-perms-btn">保存权限</button>
       </div>
     </div>
   </div>
@@ -1929,28 +1931,28 @@
     </div>
   </div>
 
-  <script src="js/vendor/xlsx.full.min.js?v=6.15"></script>
-  <script src="js/vendor/supabase.min.js?v=6.15"></script>
-  <script src="js/supabase-db.js?v=6.15"></script>
-  <script src="js/hq-foundation.js?v=6.15"></script>
-  <script src="js/supabase-sync.js?v=6.15"></script>
-  <script src="js/migrate-data.js?v=6.15"></script>
-  <script src="js/toast.js?v=6.15"></script>
-  <script src="js/login-characters.js?v=6.15"></script>
-  <script src="js/auth-fix.js?v=6.15"></script>
-  <script src="js/navigation.js?v=6.15"></script>
-  <script src="js/purchase.js?v=6.15"></script>
-  <script src="js/stock-in.js?v=6.15"></script>
-  <script src="js/requisition.js?v=6.15"></script>
-  <script src="js/monthly-summary.js?v=6.15"></script>
-  <script src="js/tour-reports.js?v=6.15"></script>
-  <script src="js/business-flow.js?v=6.15"></script>
-  <script src="js/app.js?v=6.15"></script>
-  <script src="js/hq-custom.js?v=6.15"></script>
-  <script src="js/inventory-hybrid.js?v=6.15"></script>
-  <script src="js/admin-bindings.js?v=6.15"></script>
+  <script src="js/vendor/xlsx.full.min.js?v=6.17"></script>
+  <script src="js/vendor/supabase.min.js?v=6.17"></script>
+  <script src="js/supabase-db.js?v=6.17"></script>
+  <script src="js/hq-foundation.js?v=6.17"></script>
+  <script src="js/supabase-sync.js?v=6.17"></script>
+  <script src="js/migrate-data.js?v=6.17"></script>
+  <script src="js/toast.js?v=6.17"></script>
+  <script src="js/login-characters.js?v=6.17"></script>
+  <script src="js/auth-fix.js?v=6.17"></script>
+  <script src="js/navigation.js?v=6.17"></script>
+  <script src="js/purchase.js?v=6.17"></script>
+  <script src="js/stock-in.js?v=6.17"></script>
+  <script src="js/requisition.js?v=6.17"></script>
+  <script src="js/monthly-summary.js?v=6.17"></script>
+  <script src="js/tour-reports.js?v=6.17"></script>
+  <script src="js/business-flow.js?v=6.17"></script>
+  <script src="js/app.js?v=6.17"></script>
+  <script src="js/hq-custom.js?v=6.17"></script>
+  <script src="js/inventory-hybrid.js?v=6.17"></script>
+  <script src="js/admin-bindings.js?v=6.17"></script>
 
-  <script src="js/user-admin.js?v=6.15"></script>
+  <script src="js/user-admin.js?v=6.17"></script>
 
   <!-- ===== 模态框：非采购入库（退库回收） ===== -->
   <div id="modal-nonpurchase" class="modal">
