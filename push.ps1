@@ -150,7 +150,7 @@ foreach ($relPath in $filesToPush) {
         $cloudSha = $resp.sha
     } catch {}
 
-    $msg = "v6.23 " + $(if ($cloudSha) { "update" } else { "add" }) + " $relPath"
+    $msg = "v6.24 " + $(if ($cloudSha) { "update" } else { "add" }) + " $relPath"
     $body = @{
         message = $msg
         content = $b64
