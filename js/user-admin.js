@@ -324,12 +324,14 @@
   };
 
   // 用户变更同步到 Supabase（保留为外部 fallback 入口）
-  function _syncUserToCloud(username, data, mode) {
+  function _syncUserToCloud(username, data, mode, subject) {
     mode = mode || 'update';
     try {
       if (typeof SupaDB !== 'undefined') {
         if (mode === 'delete') {
-          SupaDB.deleteUser(username).catch(function(e) {
+          // v6.27：删除账号必须带主体（防止 train/hq 同名误删）
+          var subj = subject || (typeof getCurrentSubject === 'function' ? getCurrentSubject() : 'train');
+          SupaDB.deleteUser(username, subj).catch(function(e) {
             console.warn('[UserAdmin] Supabase delete failed:', e.message);
           });
         } else {
