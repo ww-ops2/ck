@@ -618,11 +618,19 @@ const SupaDB = {
     return data;
   },
 
-  async deleteUser(username) {
-    const sb = getSupabase();
-    const { error } = await sb.from('users').delete().eq('username', username);
+  // v6.27 防手滑：删除账号必须显式传主体，按 (username, subject) 精确删除。
+  // 不传主体直接拒绝——杜绝「只按用户名删」把 train/hq 同名手机号一起删掉。
+  async deleteUser(username, explicitSubject) {
+    if (!username) throw new Error('删除账号失败：缺少用户名');
+    if (!explicitSubject || (explicitSubject !== 'train' && explicitSubject !== 'hq' && explicitSubject !== 'shared')) {
+      throw new Error('删除账号失败：未指定合法主体（train/hq/shared），已拒绝执行');
+    }
+    const sb = (typeof _rawSupabase === 'function') ? _rawSupabase() : getSupabase();
+    const { error } = await sb.from('users').delete()
+      .eq('username', username)
+      .eq('subject', explicitSubject);
     if (error) throw new Error('用户删除失败: ' + error.message);
-    await writeAuditLog('DELETE', 'users', null, username);
+    await writeAuditLog('DELETE', 'users', null, username + '@' + explicitSubject);
   },
 
   // ---- 品类管理 ----
