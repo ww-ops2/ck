@@ -1,8 +1,13 @@
 // User admin module: modal-based add/edit users, list rendering, cloud sync
 (function(){
+  // v6.25：当前正在编辑/授权的账号主体，用于按 (username, subject) 精确定位，
+  // 避免同名手机号跨主体（粟曼罗 train/hq）编辑时改错记录。
+  var _editingSubject = null;
+
   function openUserModal(user) {
     const modal = document.getElementById('modal-user');
     if (!modal) return;
+    _editingSubject = user ? (user.subject || 'train') : (typeof getCurrentSubject === 'function' ? getCurrentSubject() : 'train');
     // fill default values
     document.getElementById('user-username').value = user ? user.username : '';
     document.getElementById('user-displayname').value = user ? (user.name || '') : '';
@@ -33,11 +38,12 @@
     showButtonLoading('save-user-btn', '保存中...');
     try {
       const existingUsers = (typeof _appCache !== 'undefined' && _appCache.users) ? _appCache.users : [];
-      const existingUser = existingUsers.find(u => u.username === username);
+      const existingSubject = _editingSubject || (typeof getCurrentSubject === 'function' ? getCurrentSubject() : 'train');
+      const existingUser = existingUsers.find(u => u.username === username && (u.subject || 'train') === existingSubject);
 
       if (existingUser) {
-        // update existing user directly via SupaDB
-        await SupaDB.updateUser(username, { name, role, status, remark });
+        // update existing user directly via SupaDB（按主体精确写库）
+        await SupaDB.updateUser(username, { name, role, status, remark }, existingSubject);
       } else {
         // create new user directly via SupaDB
         await SupaDB.createUser({
@@ -130,102 +136,125 @@
     return role;
   }
 
+  // v6.25：账号列表严格按当前主体隔离（本主体 + shared 管理员）。
+  // 修复「总部注册的账号出现在列车审核列表」——列车/总部数据完全不互通。
   function loadUserList() {
     const tbody = document.getElementById('users-tbody');
     if (!tbody) return;
-    // 合并三源数据（Supabase + _appCache + localStorage），防止 Supabase 写入失败时用户丢失
-    const users = (typeof mergeAllUserSources === 'function')
-      ? mergeAllUserSources()
-      : ((typeof _appCache !== 'undefined' && _appCache.users) ? _appCache.users : []);
-    if (!users || users.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="7" class="empty-state">暂无用户数据</td></tr>';
-      return;
-    }
+    const curSub = (typeof getCurrentSubject === 'function') ? getCurrentSubject() : 'train';
+    const inScope = function(u) { return !u.subject || u.subject === curSub || u.subject === 'shared'; };
 
-    const statusLabels = {
-      pending: '<span style="background:#fff3cd;color:#856404;padding:2px 10px;border-radius:10px;font-size:12px;">待审核</span>',
-      active: '<span style="background:#d4edda;color:#155724;padding:2px 10px;border-radius:10px;font-size:12px;">已启用</span>',
-      disabled: '<span style="background:#f8d7da;color:#721c24;padding:2px 10px;border-radius:10px;font-size:12px;">已禁用</span>',
-      rejected: '<span style="background:#f8d7da;color:#721c24;padding:2px 10px;border-radius:10px;font-size:12px;">已拒绝</span>'
-    };
-
-    tbody.innerHTML = users.map(u => {
-      const roleName = ROLE_LABELS[normalizeRole(u.role)] || (u.role || '');
-      const statusHtml = statusLabels[u.status] || u.status || '';
-      const isPending = u.status === 'pending';
-      const isRejected = u.status === 'rejected';
-
-      let actions = '';
-      if (isPending || isRejected) {
-        actions = `
-          <button class="btn btn-sm" style="background:#d4edda;border-color:#155724;color:#155724;" onclick="approveUser('${u.username}')">${isRejected ? '重新通过' : '通过'}</button>
-          ${isPending ? `<button class="btn btn-sm" style="background:#f8d7da;border-color:#721c24;color:#721c24;margin-left:4px;" onclick="rejectUser('${u.username}')">拒绝</button>` : ''}
-        `;
-      } else {
-        actions = `
-          <button class="btn btn-sm edit-user-btn" data-username="${u.username}">编辑</button>
-          <button class="btn btn-sm edit-user-perm-btn" data-username="${u.username}" style="margin-left:4px;">权限</button>
-          ${u.status === 'active'
-            ? `<button class="btn btn-sm" style="margin-left:4px;color:var(--warning);" onclick="toggleUserStatus('${u.username}','disabled')">禁用</button>`
-            : `<button class="btn btn-sm" style="margin-left:4px;color:var(--success);" onclick="toggleUserStatus('${u.username}','active')">启用</button>`
-          }
-        `;
+    function renderUsers(users) {
+      if (!users || users.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-state">暂无用户数据</td></tr>';
+        return;
       }
 
-      return `
-      <tr>
-        <td style="font-size:12px;color:var(--text-muted);font-family:monospace;">${u.id}</td>
-        <td>${u.username}</td>
-        <td>${u.name || ''}</td>
-        <td>${roleName}</td>
-        <td>${statusHtml}</td>
-        <td style="font-size:12px;color:var(--text-muted);">${u.created_at ? u.created_at.slice(0,10) : '-'}</td>
-        <td>${actions}</td>
-      </tr>`;
-    }).join('');
+      const statusLabels = {
+        pending: '<span style="background:#fff3cd;color:#856404;padding:2px 10px;border-radius:10px;font-size:12px;">待审核</span>',
+        active: '<span style="background:#d4edda;color:#155724;padding:2px 10px;border-radius:10px;font-size:12px;">已启用</span>',
+        disabled: '<span style="background:#f8d7da;color:#721c24;padding:2px 10px;border-radius:10px;font-size:12px;">已禁用</span>',
+        rejected: '<span style="background:#f8d7da;color:#721c24;padding:2px 10px;border-radius:10px;font-size:12px;">已拒绝</span>'
+      };
 
-    // 绑定编辑按钮
-    tbody.querySelectorAll('.edit-user-btn').forEach(btn => {
-      if (btn._bound) return; btn._bound = true;
-      btn.addEventListener('click', (e) => {
-        const username = btn.dataset.username;
-        const users = (typeof _appCache !== 'undefined' && _appCache.users) ? _appCache.users : [];
-        const user = users.find(x => x.username === username);
-        openUserModal(user);
+      tbody.innerHTML = users.map(u => {
+        const roleName = ROLE_LABELS[normalizeRole(u.role)] || (u.role || '');
+        const statusHtml = statusLabels[u.status] || u.status || '';
+        const isPending = u.status === 'pending';
+        const isRejected = u.status === 'rejected';
+        var subj = u.subject || 'train';
+
+        let actions = '';
+        if (isPending || isRejected) {
+          actions = `
+            <button class="btn btn-sm" style="background:#d4edda;border-color:#155724;color:#155724;" onclick="approveUser('${u.username}','${subj}')">${isRejected ? '重新通过' : '通过'}</button>
+            ${isPending ? `<button class="btn btn-sm" style="background:#f8d7da;border-color:#721c24;color:#721c24;margin-left:4px;" onclick="rejectUser('${u.username}','${subj}')">拒绝</button>` : ''}
+          `;
+        } else {
+          actions = `
+            <button class="btn btn-sm edit-user-btn" data-username="${u.username}" data-subject="${subj}">编辑</button>
+            <button class="btn btn-sm edit-user-perm-btn" data-username="${u.username}" data-subject="${subj}" style="margin-left:4px;">权限</button>
+            ${u.status === 'active'
+              ? `<button class="btn btn-sm" style="margin-left:4px;color:var(--warning);" onclick="toggleUserStatus('${u.username}','disabled','${subj}')">禁用</button>`
+              : `<button class="btn btn-sm" style="margin-left:4px;color:var(--success);" onclick="toggleUserStatus('${u.username}','active','${subj}')">启用</button>`
+            }
+          `;
+        }
+
+        return `
+        <tr>
+          <td style="font-size:12px;color:var(--text-muted);font-family:monospace;">${u.id}</td>
+          <td>${u.username}</td>
+          <td>${u.name || ''}</td>
+          <td>${roleName}</td>
+          <td>${statusHtml}</td>
+          <td style="font-size:12px;color:var(--text-muted);">${u.created_at ? u.created_at.slice(0,10) : '-'}</td>
+          <td>${actions}</td>
+        </tr>`;
+      }).join('');
+
+      // 绑定编辑按钮（按 username+subject 精确定位，杜绝同名跨主体找错）
+      tbody.querySelectorAll('.edit-user-btn').forEach(btn => {
+        if (btn._bound) return; btn._bound = true;
+        btn.addEventListener('click', (e) => {
+          const username = btn.dataset.username;
+          const subj = btn.dataset.subject;
+          const all = (typeof _appCache !== 'undefined' && _appCache.users) ? _appCache.users : [];
+          const user = all.find(x => x.username === username && (x.subject || 'train') === subj);
+          openUserModal(user);
+        });
       });
-    });
-    // 绑定权限按钮
-    tbody.querySelectorAll('.edit-user-perm-btn').forEach(btn => {
-      if (btn._bound) return; btn._bound = true;
-      btn.addEventListener('click', (e) => {
-        const username = btn.dataset.username;
-        const users = (typeof _appCache !== 'undefined' && _appCache.users) ? _appCache.users : [];
-        const user = users.find(x => x.username === username);
-        openUserPermsModal(user);
+      // 绑定权限按钮
+      tbody.querySelectorAll('.edit-user-perm-btn').forEach(btn => {
+        if (btn._bound) return; btn._bound = true;
+        btn.addEventListener('click', (e) => {
+          const username = btn.dataset.username;
+          const subj = btn.dataset.subject;
+          const all = (typeof _appCache !== 'undefined' && _appCache.users) ? _appCache.users : [];
+          const user = all.find(x => x.username === username && (x.subject || 'train') === subj);
+          openUserPermsModal(user);
+        });
       });
-    });
+    }
+
+    // 1) 本地缓存即时渲染（先按主体过滤，绝不让跨主体账号闪现）
+    const cached = (typeof mergeAllUserSources === 'function')
+      ? mergeAllUserSources()
+      : ((typeof _appCache !== 'undefined' && _appCache.users) ? _appCache.users : []);
+    renderUsers(cached.filter(inScope));
+
+    // 2) 云端强拉覆盖（getUsers 已按本主体+shared 过滤，为权威数据源）
+    if (typeof SupaDB !== 'undefined' && SupaDB.getUsers) {
+      SupaDB.getUsers().then(function(cloud) {
+        if (cloud && cloud.length) renderUsers(cloud.filter(inScope));
+      }).catch(function(e) {
+        console.warn('[UserAdmin] loadUserList cloud refresh failed:', e && e.message);
+      });
+    }
   }
 
   // 审核通过
-  window.approveUser = function(username) {
+  window.approveUser = function(username, subject) {
     if (typeof showConfirm === 'function') {
-      showConfirm('确认通过该用户的注册申请？', function() { _doApprove(username); }, { confirmText: '确认通过', danger: false, icon: '✅' });
+      showConfirm('确认通过该用户的注册申请？', function() { _doApprove(username, subject); }, { confirmText: '确认通过', danger: false, icon: '✅' });
     } else {
-      _doApprove(username);
+      _doApprove(username, subject);
     }
   };
-  async function _doApprove(username) {
-    // 1. 先乐观更新本地缓存，立即反映 UI
+  async function _doApprove(username, subject) {
+    // 1. 先乐观更新本地缓存，立即反映 UI（按 username+subject 精确定位）
     if (typeof _appCache !== 'undefined' && _appCache.users) {
-      var u = _appCache.users.find(function(x) { return x.username === username; });
+      var u = _appCache.users.find(function(x) {
+        return x.username === username && (!subject || (x.subject || 'train') === subject);
+      });
       if (u) { u.status = 'active'; u.is_active = true; }
     }
     loadUserList();
     showToast('用户 ' + username + ' 已通过审核', 'success');
     if (typeof checkNotifications === 'function') checkNotifications();
-    // 2. 持久化到 Supabase
+    // 2. 持久化到 Supabase（按主体精确写库）
     try {
-      await SupaDB.updateUser(username, { status: 'active' });
+      await SupaDB.updateUser(username, { status: 'active' }, subject);
     } catch(e) {
       console.warn('[UserAdmin] Supabase approve failed:', e.message);
       showToast('云端同步失败，本地已生效', 'warning');
@@ -235,17 +264,17 @@
   }
 
   // 拒绝申请
-  window.rejectUser = function(username) {
+  window.rejectUser = function(username, subject) {
     if (typeof showConfirm === 'function') {
-      showConfirm('确认拒绝该用户的注册申请？', function() { _doReject(username); }, { confirmText: '确认拒绝', danger: true, icon: '🚫' });
+      showConfirm('确认拒绝该用户的注册申请？', function() { _doReject(username, subject); }, { confirmText: '确认拒绝', danger: true, icon: '🚫' });
     } else {
-      _doReject(username);
+      _doReject(username, subject);
     }
   };
-  async function _doReject(username) {
-    // 拒绝申请：标记为rejected状态（不删除，保留数据完整性）
+  async function _doReject(username, subject) {
+    // 拒绝申请：标记为rejected状态（不删除，保留数据完整性），按主体精确写库
     try {
-      await SupaDB.updateUser(username, { status: 'rejected', is_active: false });
+      await SupaDB.updateUser(username, { status: 'rejected', is_active: false }, subject);
     } catch(e) {
       console.warn('[UserAdmin] Supabase reject failed:', e.message);
       showToast('拒绝操作失败: ' + e.message, 'error');
@@ -254,12 +283,14 @@
     // 写审计日志
     try {
       if (typeof SupaDB !== 'undefined' && typeof SupaDB.writeAuditLog === 'function') {
-        await SupaDB.writeAuditLog('reject_user', 'user', username, null, { username: username });
+        await SupaDB.writeAuditLog('reject_user', 'user', username, null, { username: username, subject: subject });
       }
     } catch(e) {}
-    // 更新本地缓存
+    // 更新本地缓存（按 username+subject 精确定位）
     if (typeof _appCache !== 'undefined' && _appCache.users) {
-      var u = _appCache.users.find(function(x) { return x.username === username; });
+      var u = _appCache.users.find(function(x) {
+        return x.username === username && (!subject || (x.subject || 'train') === subject);
+      });
       if (u) { u.status = 'rejected'; u.is_active = false; }
     }
     await refreshData('users');
@@ -269,19 +300,21 @@
   }
 
   // 启用/禁用
-  window.toggleUserStatus = async function(username, newStatus) {
-    // 1. 先乐观更新本地缓存
+  window.toggleUserStatus = async function(username, newStatus, subject) {
+    // 1. 先乐观更新本地缓存（按 username+subject 精确定位）
     if (typeof _appCache !== 'undefined' && _appCache.users) {
-      var u = _appCache.users.find(function(x) { return x.username === username; });
+      var u = _appCache.users.find(function(x) {
+        return x.username === username && (!subject || (x.subject || 'train') === subject);
+      });
       if (u) { u.status = newStatus; u.is_active = (newStatus === 'active'); }
     }
     loadUserList();
     const label = newStatus === 'active' ? '已启用' : '已禁用';
     showToast('用户 ' + username + ' ' + label, 'info');
     if (typeof checkNotifications === 'function') checkNotifications();
-    // 2. 持久化到 Supabase
+    // 2. 持久化到 Supabase（按主体精确写库）
     try {
-      await SupaDB.updateUser(username, { status: newStatus });
+      await SupaDB.updateUser(username, { status: newStatus }, subject);
     } catch(e) {
       console.warn('[UserAdmin] Supabase status change failed:', e.message);
       showToast('云端同步失败，本地已生效', 'warning');
@@ -324,6 +357,7 @@
   function openUserPermsModal(user) {
     const modal = document.getElementById('modal-user-perms');
     if (!modal) return;
+    _editingSubject = user ? (user.subject || 'train') : (typeof getCurrentSubject === 'function' ? getCurrentSubject() : 'train');
     document.getElementById('user-perms-modal-title').textContent = `编辑用户权限：${user.username}`;
     const roleSelect = document.getElementById('user-perms-role-select');
     const container = document.getElementById('user-permissions-list');
@@ -420,9 +454,9 @@
           const permChecks = Array.from(container.querySelectorAll('input[type=checkbox]'));
           const perms = permChecks.filter(c=>c.checked).map(c=>c.dataset.perm);
 
-          // update user role via SupaDB directly
+          // update user role via SupaDB directly（按主体精确写库）
           const newRole = normalizeRole(roleSelect ? roleSelect.value : (user.role || 'staff'));
-          await SupaDB.updateUser(user.username, { role: newRole });
+          await SupaDB.updateUser(user.username, { role: newRole }, _editingSubject);
 
           // sync permissions via Supabase directly (no dedicated SupaDB method)
           const sb = typeof getSupabase === 'function' ? getSupabase() : null;
