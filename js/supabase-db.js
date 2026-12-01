@@ -576,8 +576,12 @@ const SupaDB = {
     });
   },
 
-  async updateUser(username, updates) {
-    const sb = getSupabase();
+  // v6.25：explicitSubject 可选。传入时用原始客户端按 (username, subject) 精确更新，
+  // 避免同一手机号在 train/hq 各有一条时误改另一主体；shared 管理员也能正确操作。
+  // 不传则沿用 getSupabase() 自动按当前会话主体注入。
+  async updateUser(username, updates, explicitSubject) {
+    const bySubject = !!(explicitSubject && typeof _rawSupabase === 'function');
+    const sb = bySubject ? _rawSupabase() : getSupabase();
     // 映射 status → is_active，同时保留 status 字段
     var cloudUpdates = {};
     for (var key in updates) {
@@ -591,21 +595,19 @@ const SupaDB = {
       }
     }
 
+    var build = function() {
+      var q = sb.from('users').update(cloudUpdates).eq('username', username);
+      if (bySubject) q = q.eq('subject', explicitSubject);
+      return q.select();
+    };
+
     // 先尝试批量更新（含 status 列）
-    var { data, error } = await sb
-      .from('users')
-      .update(cloudUpdates)
-      .eq('username', username)
-      .select();
+    var { data, error } = await build();
 
     // 如果 status 列不存在导致失败，去掉 status 重试
     if (error && error.message && error.message.indexOf('status') >= 0) {
       delete cloudUpdates.status;
-      var retry = await sb
-        .from('users')
-        .update(cloudUpdates)
-        .eq('username', username)
-        .select();
+      var retry = await build();
       data = retry.data;
       error = retry.error;
     }
