@@ -1134,12 +1134,20 @@
       // v6.24：状态列原来写死「启用」，骗过管理员以为已审核。改为按真实 status 渲染，
       // 与登录判定（auth-fix.js 读 status!=='active'）保持同一口径。
       var isActive = (u.status === 'active');
+      var isRejected = (u.status === 'rejected');
       var statusHtml = isActive
         ? '<span class="tag g">启用</span>'
-        : '<span class="tag y">待审核</span>';
+        : isRejected ? '<span class="tag r">已拒绝</span>' : '<span class="tag y">待审核</span>';
+      // v6.26：补审核按钮（与列车主线一致）。仅 hq 主体的 pending/rejected 显示；shared 的 admin 不参与本主体审核。
+      var actHtml = '';
+      if (!isActive && u.subject !== 'shared') {
+        actHtml += '<button class="row-act" data-act="user-approve" data-id="' + esc(u.username) + '">' + (isRejected ? '重新通过' : '通过') + '</button> · ';
+        if (!isRejected) actHtml += '<button class="row-act" data-act="user-reject" data-id="' + esc(u.username) + '">拒绝</button> · ';
+      }
+      actHtml += '<button class="row-act" data-act="user-perm" data-id="' + esc(u.username) + '">权限</button>';
       return '<tr><td>' + esc(u.username) + '</td><td>' + esc(u.name || '—') + '</td><td><span class="tag ' + cls + '">' + esc(role) + '</span></td>' +
         '<td>' + esc(u.subject || 'hq') + '</td><td>' + statusHtml + '</td>' +
-        '<td class="lnk"><button class="row-act" data-act="user-perm" data-id="' + esc(u.username) + '">权限</button></td></tr>';
+        '<td class="lnk">' + actHtml + '</td></tr>';
     }).join('');
   }
 
