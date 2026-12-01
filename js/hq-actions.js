@@ -1543,6 +1543,17 @@
         .catch(function (e) { busy(b, null, false); toast('创建失败：' + (e && e.message || e), 'err'); });
     };
   }
+  // v6.26：总部账号审核（通过/拒绝），与列车主线口径一致；按 hq 主体精确写库。
+  function auditUser(username, newStatus) {
+    var u = (H.D.users || []).find(function (x) { return x.username === username; });
+    if (!u) { toast('找不到该账号', 'err'); return; }
+    var isPass = newStatus === 'active';
+    confirmBox(isPass ? '通过注册申请' : '拒绝注册申请',
+      '确认' + (isPass ? '通过' : '拒绝') + '「' + (u.name || username) + '」的注册申请？',
+      function () {
+        return SupaDB.updateUser(username, { status: newStatus }, 'hq');
+      }, { confirmText: isPass ? '确认通过' : '确认拒绝', okText: isPass ? '已通过审核' : '已拒绝', danger: !isPass });
+  }
   // v6.16：勾选式授权弹窗。角色只作标签，授权身份 + 30 个模块权限点逐条勾选。
   function userPerm(username) {
     var u = (H.D.users || []).find(function (x) { return x.username === username; }); if (!u) return;
@@ -1962,7 +1973,7 @@
     'rq-view': 'view_requisition', 'rq-withdraw': 'withdraw_requisition',
     'rq-out': 'confirm_stockout', 'so-view': 'view_stockout',
     'spt-approve': 'confirm_stockin', 'spt-reject': 'confirm_stockin', 'spt-view': 'view_stockin',
-    'user-perm': 'view_users'
+    'user-perm': 'view_users', 'user-approve': 'view_users', 'user-reject': 'view_users'
   };
   var BTN_PERM = [
     ['新增物品', 'edit_inventory'], ['新增归属', 'manage_categories'],
@@ -1993,7 +2004,9 @@
     'spt-approve': function (id) { approveReturn(id); },
     'spt-reject': function (id) { rejectReturn(id); },
     'spt-view': function (id) { viewReturn(id); },
-    'user-perm': function (id) { userPerm(id); }
+    'user-perm': function (id) { userPerm(id); },
+    'user-approve': function (id) { auditUser(id, 'active'); },
+    'user-reject': function (id) { auditUser(id, 'rejected'); }
   };
   document.addEventListener('click', function (e) {
     var drill = e.target.closest('[data-drill]');
