@@ -1654,7 +1654,8 @@
       if (v.role === 'admin' && all.indexOf('all') < 0) all.unshift('all');
       busy(b, '保存中', true);
       try {
-        await SupaDB.updateUser(username, { role: v.role, status: v.status });
+        // v6.25：按 hq 主体精确写库，避免同名手机号跨主体误改
+        await SupaDB.updateUser(username, { role: v.role, status: v.status }, 'hq');
         var sb = typeof getSupabase === 'function' ? getSupabase() : null;
         if (sb && uid != null) {
           var d = await sb.from('user_permissions').delete().eq('user_id', uid);
